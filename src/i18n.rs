@@ -54,6 +54,7 @@ pub struct Strings {
     pub update_available: &'static str,
     pub update_error: &'static str,
     pub update_download_failed: &'static str,
+    pub already_running: &'static str,
 }
 
 const EN: Strings = Strings {
@@ -78,6 +79,7 @@ const EN: Strings = Strings {
     update_available: "Version v{latest} is available (current: v{current}).\nDownload and install now?",
     update_error: "Could not check for updates.",
     update_download_failed: "Failed to download or apply the update.",
+    already_running: "Taskbar Volume Manager is already running in the system tray.",
 };
 
 const TR: Strings = Strings {
@@ -102,6 +104,7 @@ const TR: Strings = Strings {
     update_available: "Yeni sürüm v{latest} mevcut (mevcut: v{current}).\nŞimdi indirip güncellemek ister misiniz?",
     update_error: "Güncellemeler denetlenemedi.",
     update_download_failed: "Güncelleme indirilemedi veya uygulanamadı.",
+    already_running: "Taskbar Volume Manager zaten sistem tepsisinde çalışıyor.",
 };
 
 pub fn strings(lang: Language) -> &'static Strings {

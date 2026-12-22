@@ -28,9 +28,10 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, PostMessageW, PostQuitMessage,
-    RegisterClassW, RegisterWindowMessageW, TranslateMessage, MSG, WM_APP, WM_COMMAND,
-    WM_CONTEXTMENU, WM_DESTROY, WM_LBUTTONUP, WM_RBUTTONUP, WNDCLASSW,
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, MessageBoxW, PostMessageW,
+    PostQuitMessage, RegisterClassW, RegisterWindowMessageW, TranslateMessage, MB_ICONINFORMATION,
+    MB_OK, MSG, WM_APP, WM_COMMAND, WM_CONTEXTMENU, WM_DESTROY, WM_LBUTTONUP, WM_RBUTTONUP,
+    WNDCLASSW,
 };
 
 use audio::{adjust_volume, AudioActionResult};
@@ -110,6 +111,18 @@ fn main() {
                 if is_restarting {
                     std::thread::sleep(std::time::Duration::from_millis(150));
                     continue;
+                }
+                let cfg = AppConfig::load();
+                let s = strings(cfg.language);
+                let title = to_wide(s.update_title);
+                let text = to_wide(s.already_running);
+                unsafe {
+                    MessageBoxW(
+                        None,
+                        PCWSTR(text.as_ptr()),
+                        PCWSTR(title.as_ptr()),
+                        MB_OK | MB_ICONINFORMATION,
+                    );
                 }
                 return;
             }
