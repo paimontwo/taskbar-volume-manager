@@ -30,6 +30,7 @@ pub const CMD_STEP_2: usize = 1010;
 pub const CMD_STEP_4: usize = 1011;
 pub const CMD_STEP_5: usize = 1012;
 pub const CMD_STEP_10: usize = 1013;
+pub const CMD_CHECK_UPDATES: usize = 1020;
 pub const CMD_EXIT: usize = 1099;
 
 const TRAY_ICON_ID: u32 = 1;
@@ -138,6 +139,7 @@ impl TrayIcon {
             }
 
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+            append_item(menu, MF_STRING, CMD_CHECK_UPDATES, s.menu_check_updates);
             append_item(menu, MF_STRING, CMD_EXIT, s.menu_exit);
 
             let mut pt = POINT::default();

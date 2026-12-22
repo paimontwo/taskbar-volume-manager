@@ -8,6 +8,7 @@ mod osd;
 mod startup;
 mod taskbar;
 mod tray;
+mod updater;
 
 use std::cell::RefCell;
 use std::ffi::OsStr;
@@ -39,9 +40,10 @@ use i18n::{strings, Language};
 use osd::VolumeOsd;
 use taskbar::identify_taskbar_target;
 use tray::{
-    TrayIcon, CMD_EXIT, CMD_LANG_EN, CMD_LANG_TR, CMD_STEP_10, CMD_STEP_2, CMD_STEP_4, CMD_STEP_5,
-    CMD_TOGGLE_ENABLED, CMD_TOGGLE_STARTUP, WM_APP_TRAY,
+    TrayIcon, CMD_CHECK_UPDATES, CMD_EXIT, CMD_LANG_EN, CMD_LANG_TR, CMD_STEP_10, CMD_STEP_2,
+    CMD_STEP_4, CMD_STEP_5, CMD_TOGGLE_ENABLED, CMD_TOGGLE_STARTUP, WM_APP_TRAY,
 };
+use updater::{check_for_updates_async, cleanup_old_exe, WM_APP_QUIT};
 
 const APP_CLASS_NAME: &str = "TaskbarVolumeManagerMainWindow";
 const SINGLE_INSTANCE_MUTEX: &str = "Local\\TaskbarVolumeManager_SingleInstance";
@@ -93,21 +95,37 @@ fn main() {
         log_error(&format!("PANIC: {info}"));
     }));
 
+    let is_restarting = std::env::args().any(|a| a == "--restarting");
     let mutex_name = to_wide(SINGLE_INSTANCE_MUTEX);
-    let mutex_handle = unsafe { CreateMutexW(None, false, PCWSTR(mutex_name.as_ptr())) };
-    if let Ok(handle) = mutex_handle {
-        if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
-            unsafe {
-                let _ = CloseHandle(handle);
+
+    // Wait briefly for the previous instance to exit when restarting after an update.
+    let mut mutex_handle = None;
+    let max_attempts = if is_restarting { 20 } else { 1 };
+    for _ in 0..max_attempts {
+        if let Ok(handle) = unsafe { CreateMutexW(None, false, PCWSTR(mutex_name.as_ptr())) } {
+            if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
+                unsafe {
+                    let _ = CloseHandle(handle);
+                }
+                if is_restarting {
+                    std::thread::sleep(std::time::Duration::from_millis(150));
+                    continue;
+                }
+                return;
             }
-            return;
+            mutex_handle = Some(handle);
+            break;
         }
-        run_app();
+        break;
+    }
+
+    cleanup_old_exe();
+    run_app();
+
+    if let Some(handle) = mutex_handle {
         unsafe {
             let _ = CloseHandle(handle);
         }
-    } else {
-        run_app();
     }
 }
 
@@ -411,6 +429,9 @@ unsafe extern "system" fn main_wnd_proc(
                             state.config.volume_step = 10;
                             state.config.save();
                         }
+                        CMD_CHECK_UPDATES => {
+                            check_for_updates_async(hwnd, state.config.language);
+                        }
                         CMD_EXIT => {
                             should_quit = true;
                         }
@@ -424,7 +445,7 @@ unsafe extern "system" fn main_wnd_proc(
             }
             LRESULT(0)
         }
-        WM_DESTROY => {
+        WM_APP_QUIT | WM_DESTROY => {
             PostQuitMessage(0);
             LRESULT(0)
         }

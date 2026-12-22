@@ -9,7 +9,7 @@ A Windows 10/11 tray utility written in Rust that adjusts per-application Volume
 - **Volume overlay:** Floating popup positioned above taskbar thumbnails.
 - **System tray:**
   - Left-click to pause or resume.
-  - Right-click for Start with Windows, Volume Step (`2%`, `4%`, `5%`, `10%`), Language (`English` / `Turkish`), and Exit.
+  - Right-click for Start with Windows, Volume Step (`2%`, `4%`, `5%`, `10%`), Language (`English` / `Turkish`), Check for Updates, and Exit.
 
 ## Usage
 

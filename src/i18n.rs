@@ -42,12 +42,18 @@ pub struct Strings {
     pub menu_lang_en: &'static str,
     pub menu_lang_tr: &'static str,
     pub menu_step: &'static str,
+    pub menu_check_updates: &'static str,
     pub menu_exit: &'static str,
     pub master_volume: &'static str,
     pub muted: &'static str,
     pub no_audio: &'static str,
     pub tooltip_enabled: &'static str,
     pub tooltip_disabled: &'static str,
+    pub update_title: &'static str,
+    pub update_up_to_date: &'static str,
+    pub update_available: &'static str,
+    pub update_error: &'static str,
+    pub update_download_failed: &'static str,
 }
 
 const EN: Strings = Strings {
@@ -60,12 +66,18 @@ const EN: Strings = Strings {
     menu_lang_en: "English",
     menu_lang_tr: "Türkçe",
     menu_step: "Volume Step",
+    menu_check_updates: "Check for Updates",
     menu_exit: "Exit",
     master_volume: "Master Volume",
     muted: "Muted",
     no_audio: "No audio",
     tooltip_enabled: "Taskbar Volume Manager (Active - Click to pause)",
     tooltip_disabled: "Taskbar Volume Manager (Paused - Click to resume)",
+    update_title: "Taskbar Volume Manager",
+    update_up_to_date: "You are already on the latest version (v{version}).",
+    update_available: "Version v{latest} is available (current: v{current}).\nDownload and install now?",
+    update_error: "Could not check for updates.",
+    update_download_failed: "Failed to download or apply the update.",
 };
 
 const TR: Strings = Strings {
@@ -78,12 +90,18 @@ const TR: Strings = Strings {
     menu_lang_en: "English",
     menu_lang_tr: "Türkçe",
     menu_step: "Ses Adımı",
+    menu_check_updates: "Güncellemeleri Denetle",
     menu_exit: "Çıkış",
     master_volume: "Ana Ses",
     muted: "Sessiz",
     no_audio: "Ses yok",
     tooltip_enabled: "Taskbar Volume Manager (Etkin - Durdurmak için tıkla)",
     tooltip_disabled: "Taskbar Volume Manager (Devre Dışı - Başlatmak için tıkla)",
+    update_title: "Taskbar Volume Manager",
+    update_up_to_date: "Zaten en güncel sürümü kullanıyorsunuz (v{version}).",
+    update_available: "Yeni sürüm v{latest} mevcut (mevcut: v{current}).\nŞimdi indirip güncellemek ister misiniz?",
+    update_error: "Güncellemeler denetlenemedi.",
+    update_download_failed: "Güncelleme indirilemedi veya uygulanamadı.",
 };
 
 pub fn strings(lang: Language) -> &'static Strings {
