@@ -6,7 +6,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use windows::core::PCWSTR;
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{GetLastError, HWND, LPARAM, WPARAM};
 use windows::Win32::Networking::WinHttp::{
     WinHttpCloseHandle, WinHttpConnect, WinHttpCrackUrl, WinHttpOpen, WinHttpOpenRequest,
     WinHttpQueryDataAvailable, WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse,
@@ -32,11 +32,9 @@ fn to_wide(s: &str) -> Vec<u16> {
     OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
 }
 
-// Clean up the previous executable left behind after a self-update.
 pub fn cleanup_old_exe() {
     if let Ok(exe) = std::env::current_exe() {
-        let old = old_exe_path(&exe);
-        let _ = fs::remove_file(old);
+        let _ = fs::remove_file(old_exe_path(&exe));
     }
 }
 
@@ -70,59 +68,79 @@ pub fn check_for_updates_async(hwnd: HWND, lang: Language) {
 fn run_update_check(hwnd: HWND, lang: Language) {
     let s = strings(lang);
 
-    let Some(body_bytes) = http_get_bytes(GITHUB_API_URL) else {
-        show_msg(s.update_title, s.update_error, MB_OK | MB_ICONERROR);
-        return;
+    let body_bytes = match http_get_bytes(GITHUB_API_URL) {
+        Ok(b) => b,
+        Err(detail) => {
+            show_error(s.update_title, s.update_error, &detail);
+            return;
+        }
     };
-    let Ok(json) = String::from_utf8(body_bytes) else {
-        show_msg(s.update_title, s.update_error, MB_OK | MB_ICONERROR);
-        return;
+    let json = match String::from_utf8(body_bytes) {
+        Ok(text) => text,
+        Err(e) => {
+            show_error(s.update_title, s.update_error, &format!("Invalid UTF-8: {e}"));
+            return;
+        }
     };
 
     let Some(tag) = extract_json_string(&json, "tag_name") else {
-        show_msg(s.update_title, s.update_error, MB_OK | MB_ICONERROR);
+        show_error(
+            s.update_title,
+            s.update_error,
+            "Release metadata missing tag_name.",
+        );
         return;
     };
 
     if !is_newer_version(&tag, CURRENT_VERSION) {
-        let msg = s
-            .update_up_to_date
-            .replace("{version}", CURRENT_VERSION);
+        let msg = s.update_up_to_date.replace("{version}", CURRENT_VERSION);
         show_msg(s.update_title, &msg, MB_OK | MB_ICONINFORMATION);
         return;
     }
 
     let Some(download_url) = extract_asset_download_url(&json, ASSET_NAME) else {
-        show_msg(s.update_title, s.update_error, MB_OK | MB_ICONERROR);
+        show_error(
+            s.update_title,
+            s.update_error,
+            &format!("Release asset '{ASSET_NAME}' not found."),
+        );
         return;
     };
 
     let prompt = s
         .update_available
-        .replace("{latest}", tag.trim_start_matches('v'))
+        .replace("{latest}", tag.trim_start_matches(['v', 'V']))
         .replace("{current}", CURRENT_VERSION);
 
     if show_msg(s.update_title, &prompt, MB_YESNO | MB_ICONINFORMATION) != IDYES {
         return;
     }
 
-    let Some(exe_bytes) = http_get_bytes(&download_url) else {
-        show_msg(s.update_title, s.update_download_failed, MB_OK | MB_ICONERROR);
-        return;
+    let exe_bytes = match http_get_bytes(&download_url) {
+        Ok(b) => b,
+        Err(detail) => {
+            show_error(s.update_title, s.update_download_failed, &detail);
+            return;
+        }
     };
 
     // Basic PE header check so an error page can never replace the binary.
     if exe_bytes.len() < 50_000 || !exe_bytes.starts_with(b"MZ") {
-        show_msg(s.update_title, s.update_download_failed, MB_OK | MB_ICONERROR);
+        show_error(
+            s.update_title,
+            s.update_download_failed,
+            "Downloaded file is not a valid Windows executable.",
+        );
         return;
     }
 
-    if apply_self_update(&exe_bytes).is_ok() {
-        unsafe {
+    match apply_self_update(&exe_bytes) {
+        Ok(()) => unsafe {
             let _ = PostMessageW(hwnd, WM_APP_QUIT, WPARAM(0), LPARAM(0));
+        },
+        Err(e) => {
+            show_error(s.update_title, s.update_download_failed, &e.to_string());
         }
-    } else {
-        show_msg(s.update_title, s.update_download_failed, MB_OK | MB_ICONERROR);
     }
 }
 
@@ -135,7 +153,10 @@ fn apply_self_update(new_bytes: &[u8]) -> std::io::Result<()> {
     let _ = fs::remove_file(&old_path);
 
     // Windows allows renaming a running executable, then moving the new one into its place.
-    fs::rename(&current_exe, &old_path)?;
+    if let Err(e) = fs::rename(&current_exe, &old_path) {
+        let _ = fs::remove_file(&new_path);
+        return Err(e);
+    }
     if let Err(e) = fs::rename(&new_path, &current_exe) {
         let _ = fs::rename(&old_path, &current_exe);
         let _ = fs::remove_file(&new_path);
@@ -144,6 +165,11 @@ fn apply_self_update(new_bytes: &[u8]) -> std::io::Result<()> {
 
     let _ = Command::new(&current_exe).arg("--restarting").spawn();
     Ok(())
+}
+
+fn show_error(title: &str, headline: &str, detail: &str) {
+    let text = format!("{headline}\n\n{detail}");
+    show_msg(title, &text, MB_OK | MB_ICONERROR);
 }
 
 fn show_msg(
@@ -215,7 +241,12 @@ fn extract_asset_download_url(json: &str, asset_name: &str) -> Option<String> {
     None
 }
 
-fn http_get_bytes(url: &str) -> Option<Vec<u8>> {
+fn last_win32_err(step: &str) -> String {
+    let code = unsafe { GetLastError().0 };
+    format!("{step} failed (Win32 error {code}).")
+}
+
+fn http_get_bytes(url: &str) -> Result<Vec<u8>, String> {
     let url_wide = to_wide(url);
     let mut host_buf = [0u16; 256];
     let mut path_buf = [0u16; 2048];
@@ -229,7 +260,8 @@ fn http_get_bytes(url: &str) -> Option<Vec<u8>> {
     };
 
     unsafe {
-        WinHttpCrackUrl(&url_wide[..url_wide.len() - 1], 0, &mut comps).ok()?;
+        WinHttpCrackUrl(&url_wide[..url_wide.len() - 1], 0, &mut comps)
+            .map_err(|e| format!("Invalid URL: {e}"))?;
         let is_https = url.starts_with("https://");
         let port = comps.nPort;
 
@@ -242,7 +274,7 @@ fn http_get_bytes(url: &str) -> Option<Vec<u8>> {
             0,
         );
         if session.is_null() {
-            return None;
+            return Err(last_win32_err("WinHttpOpen"));
         }
 
         let host_slice = &host_buf[..comps.dwHostNameLength as usize];
@@ -251,8 +283,9 @@ fn http_get_bytes(url: &str) -> Option<Vec<u8>> {
 
         let connect = WinHttpConnect(session, PCWSTR(host_z.as_ptr()), port, 0);
         if connect.is_null() {
+            let err = last_win32_err("WinHttpConnect");
             let _ = WinHttpCloseHandle(session);
-            return None;
+            return Err(err);
         }
 
         let path_slice = &path_buf[..comps.dwUrlPathLength as usize];
@@ -275,18 +308,21 @@ fn http_get_bytes(url: &str) -> Option<Vec<u8>> {
             flags,
         );
         if request.is_null() {
+            let err = last_win32_err("WinHttpOpenRequest");
             let _ = WinHttpCloseHandle(connect);
             let _ = WinHttpCloseHandle(session);
-            return None;
+            return Err(err);
         }
 
-        let mut result = None;
-        if WinHttpSendRequest(request, None, None, 0, 0, 0).is_ok()
-            && WinHttpReceiveResponse(request, std::ptr::null_mut()).is_ok()
-        {
+        let result = (|| -> Result<Vec<u8>, String> {
+            WinHttpSendRequest(request, None, None, 0, 0, 0)
+                .map_err(|_| last_win32_err("WinHttpSendRequest"))?;
+            WinHttpReceiveResponse(request, std::ptr::null_mut())
+                .map_err(|_| last_win32_err("WinHttpReceiveResponse"))?;
+
             let mut status_code: u32 = 0;
             let mut status_size = std::mem::size_of::<u32>() as u32;
-            let status_ok = WinHttpQueryHeaders(
+            WinHttpQueryHeaders(
                 request,
                 WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
                 PCWSTR::null(),
@@ -294,34 +330,31 @@ fn http_get_bytes(url: &str) -> Option<Vec<u8>> {
                 &mut status_size,
                 std::ptr::null_mut(),
             )
-            .is_ok()
-                && status_code == 200;
+            .map_err(|_| last_win32_err("WinHttpQueryHeaders"))?;
 
-            if status_ok {
-                let mut data = Vec::new();
-                loop {
-                    let mut avail: u32 = 0;
-                    if WinHttpQueryDataAvailable(request, &mut avail).is_err() || avail == 0 {
-                        break;
-                    }
-                    let mut chunk = vec![0u8; avail as usize];
-                    let mut read: u32 = 0;
-                    if WinHttpReadData(
-                        request,
-                        chunk.as_mut_ptr() as *mut _,
-                        avail,
-                        &mut read,
-                    )
-                    .is_err()
-                        || read == 0
-                    {
-                        break;
-                    }
-                    data.extend_from_slice(&chunk[..read as usize]);
-                }
-                result = Some(data);
+            if status_code != 200 {
+                return Err(format!("Server returned HTTP {status_code}."));
             }
-        }
+
+            let mut data = Vec::new();
+            loop {
+                let mut avail: u32 = 0;
+                WinHttpQueryDataAvailable(request, &mut avail)
+                    .map_err(|_| last_win32_err("WinHttpQueryDataAvailable"))?;
+                if avail == 0 {
+                    break;
+                }
+                let mut chunk = vec![0u8; avail as usize];
+                let mut read: u32 = 0;
+                WinHttpReadData(request, chunk.as_mut_ptr() as *mut _, avail, &mut read)
+                    .map_err(|_| last_win32_err("WinHttpReadData"))?;
+                if read == 0 {
+                    break;
+                }
+                data.extend_from_slice(&chunk[..read as usize]);
+            }
+            Ok(data)
+        })();
 
         let _ = WinHttpCloseHandle(request);
         let _ = WinHttpCloseHandle(connect);
